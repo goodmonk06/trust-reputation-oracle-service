@@ -7,13 +7,105 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ============================================================================
+// ENUMS
+// ============================================================================
+
 enum SignalType {
   attendance
   feedback
   transaction
   endorsement
+  contribution
+  penalty
   other
 }
+
+enum MemberStatus {
+  active
+  inactive
+  suspended
+  banned
+}
+
+enum ScoreStatus {
+  active
+  frozen
+  archived
+}
+
+enum BadgeType {
+  achievement
+  milestone
+  role
+  special
+}
+
+enum CommunityStatus {
+  active
+  archived
+  private
+}
+
+// ============================================================================
+// MEMBER & COMMUNITY
+// ============================================================================
+
+model Member {
+  id          String       @id @default(cuid())
+  externalId  String?      @unique // For syncing with external auth systems
+  email       String?      @unique
+  username    String       @unique
+  displayName String?
+  avatarUrl   String?
+  bio         String?
+  status      MemberStatus @default(active)
+  metadata    Json?        // Flexible additional data
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  // Relations
+  signals      ReputationSignal[]
+  scores       ReputationScore[]
+  badgeAwards  BadgeAward[]
+  roles        MemberRole[]
+  scoreHistory ScoreHistory[]
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("members")
+}
+
+model Community {
+  id          String          @id @default(cuid())
+  slug        String          @unique
+  name        String
+  description String?
+  logoUrl     String?
+  website     String?
+  status      CommunityStatus @default(active)
+  settings    Json?           // Community-specific settings
+  metadata    Json?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  // Relations
+  signals     ReputationSignal[]
+  scores      ReputationScore[]
+  policies    ReputationPolicy[]
+  thresholds  ReputationThreshold[]
+  badges      Badge[]
+  roles       MemberRole[]
+  badgeAwards BadgeAward[]
+
+  @@index([status])
+  @@index([slug])
+  @@map("communities")
+}
+
+// ============================================================================
+// REPUTATION SIGNALS & SCORES
+// ============================================================================
 
 model ReputationSignal {
   id            String     @id @default(cuid())
@@ -23,26 +115,196 @@ model ReputationSignal {
   valueNumeric  Float
   weight        Float      @default(1.0)
   timestamp     DateTime   @default(now())
+  sourceSystem  String?    // Which system generated this signal
+  sourceId      String?    // External reference ID
   metaJson      Json?
   createdAt     DateTime   @default(now())
+
+  // Relations
+  member    Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
 
   @@index([memberId, communityId])
   @@index([communityId])
   @@index([timestamp])
+  @@index([signalType])
   @@map("reputation_signals")
 }
 
 model ReputationScore {
-  id             String   @id @default(cuid())
+  id             String      @id @default(cuid())
   memberId       String
   communityId    String
   scoreNumeric   Float
-  lastComputedAt DateTime @default(now())
-  breakdownJson  Json?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  rank           Int?        // Rank within community
+  percentile     Float?      // Percentile ranking (0-100)
+  status         ScoreStatus @default(active)
+  lastComputedAt DateTime    @default(now())
+  breakdownJson  Json?       // Score calculation breakdown
+  metadata       Json?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  // Relations
+  member    Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
 
   @@unique([memberId, communityId])
   @@index([communityId, scoreNumeric])
+  @@index([status])
   @@map("reputation_scores")
+}
+
+model ScoreHistory {
+  id          String   @id @default(cuid())
+  memberId    String
+  communityId String
+  score       Float
+  rank        Int?
+  change      Float?   // Change from previous score
+  reason      String?  // Why the score changed
+  metadata    Json?
+  timestamp   DateTime @default(now())
+
+  // Relations
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([memberId, communityId, timestamp])
+  @@index([timestamp])
+  @@map("score_history")
+}
+
+// ============================================================================
+// POLICIES & THRESHOLDS
+// ============================================================================
+
+model ReputationPolicy {
+  id          String   @id @default(cuid())
+  communityId String
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  isDefault   Boolean  @default(false)
+
+  // Scoring configuration
+  weights         Json // Signal type weights
+  decayFactor     Float?   // Time decay factor
+  minSignals      Int      @default(1)
+  maxSignalAge    Int?     // Max age in days for signals to count
+  normalization   String   @default("weighted_average") // Algorithm type
+  customAlgorithm String?  // Custom algorithm name
+
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@index([communityId, isActive])
+  @@map("reputation_policies")
+}
+
+model ReputationThreshold {
+  id          String  @id @default(cuid())
+  communityId String
+  name        String  // e.g., "Trusted", "Expert", "Leader"
+  minScore    Float
+  maxScore    Float?
+  color       String? // For UI display
+  icon        String?
+  description String?
+  benefits    Json?   // What this tier unlocks
+  order       Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@index([communityId, minScore])
+  @@map("reputation_thresholds")
+}
+
+// ============================================================================
+// BADGES & ACHIEVEMENTS
+// ============================================================================
+
+model Badge {
+  id          String    @id @default(cuid())
+  communityId String
+  slug        String
+  name        String
+  description String?
+  type        BadgeType @default(achievement)
+  imageUrl    String?
+  color       String?
+  isActive    Boolean   @default(true)
+
+  // Award criteria
+  criteriaJson Json? // Flexible criteria definition
+  minScore     Float?
+  minSignals   Int?
+  autoAward    Boolean  @default(false) // Automatically awarded when criteria met
+
+  order    Int      @default(0)
+  metadata Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  community Community    @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  awards    BadgeAward[]
+
+  @@unique([communityId, slug])
+  @@index([communityId, isActive])
+  @@map("badges")
+}
+
+model BadgeAward {
+  id          String   @id @default(cuid())
+  badgeId     String
+  memberId    String
+  communityId String
+  awardedBy   String?  // Admin/system that awarded
+  reason      String?
+  metadata    Json?
+  awardedAt   DateTime @default(now())
+
+  // Relations
+  badge     Badge     @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  member    Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@unique([badgeId, memberId])
+  @@index([memberId])
+  @@index([communityId])
+  @@index([awardedAt])
+  @@map("badge_awards")
+}
+
+// ============================================================================
+// ROLES
+// ============================================================================
+
+model MemberRole {
+  id          String   @id @default(cuid())
+  memberId    String
+  communityId String
+  role        String   // e.g., "moderator", "contributor", "expert"
+  level       Int      @default(1)
+  grantedBy   String?
+  grantedAt   DateTime @default(now())
+  expiresAt   DateTime?
+  isActive    Boolean  @default(true)
+  metadata    Json?
+
+  // Relations
+  member    Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, communityId, role])
+  @@index([communityId, role])
+  @@map("member_roles")
 }

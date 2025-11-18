@@ -5,6 +5,8 @@ export const SignalTypeSchema = z.enum([
   'feedback',
   'transaction',
   'endorsement',
+  'contribution',
+  'penalty',
   'other',
 ]);
 
@@ -52,6 +54,8 @@ export const DEFAULT_SCORING_PROFILE: ScoringProfile = {
     feedback: 1.5,
     transaction: 2.0,
     endorsement: 2.5,
+    contribution: 2.5,
+    penalty: -1.0,
     other: 0.5,
   },
   minSignalsRequired: 1,

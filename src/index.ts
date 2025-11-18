@@ -4,6 +4,12 @@ import { CONFIG } from './config';
 import { disconnectPrisma } from './services/prisma';
 import { signalsRoutes } from './routes/signals';
 import { scoresRoutes } from './routes/scores';
+import { membersRoutes } from './routes/members';
+import { communitiesRoutes } from './routes/communities';
+import { badgesRoutes } from './routes/badges';
+import { errorHandler } from './lib/errors';
+import { logger } from './lib/logger';
+import { getMetricsSnapshot } from './lib/metrics';
 
 const fastify = Fastify({
   logger: {
@@ -26,6 +32,9 @@ fastify.register(cors, {
   origin: CONFIG.cors.origin,
 });
 
+// Register error handler
+fastify.setErrorHandler(errorHandler);
+
 // Health check endpoint
 fastify.get('/health', async () => {
   return {
@@ -35,13 +44,24 @@ fastify.get('/health', async () => {
   };
 });
 
+// Metrics endpoint (for monitoring)
+fastify.get('/metrics', async () => {
+  return {
+    success: true,
+    metrics: getMetricsSnapshot(),
+  };
+});
+
 // Register routes
+fastify.register(membersRoutes);
+fastify.register(communitiesRoutes);
+fastify.register(badgesRoutes);
 fastify.register(signalsRoutes);
 fastify.register(scoresRoutes);
 
 // Graceful shutdown
 const gracefulShutdown = async () => {
-  fastify.log.info('Shutting down gracefully...');
+  logger.info('Shutting down gracefully...');
   await disconnectPrisma();
   await fastify.close();
   process.exit(0);
@@ -58,9 +78,9 @@ const start = async () => {
       host: CONFIG.host,
     });
 
-    fastify.log.info(`Trust & Reputation Oracle Service is running`);
-    fastify.log.info(`Environment: ${CONFIG.nodeEnv}`);
-    fastify.log.info(`Server listening on http://${CONFIG.host}:${CONFIG.port}`);
+    logger.info(`Trust & Reputation Oracle Service is running`);
+    logger.info(`Environment: ${CONFIG.nodeEnv}`);
+    logger.info(`Server listening on http://${CONFIG.host}:${CONFIG.port}`);
   } catch (err) {
     fastify.log.error(err);
     process.exit(1);
