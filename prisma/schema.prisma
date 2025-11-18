@@ -1,0 +1,48 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SignalType {
+  attendance
+  feedback
+  transaction
+  endorsement
+  other
+}
+
+model ReputationSignal {
+  id            String     @id @default(cuid())
+  memberId      String
+  communityId   String
+  signalType    SignalType
+  valueNumeric  Float
+  weight        Float      @default(1.0)
+  timestamp     DateTime   @default(now())
+  metaJson      Json?
+  createdAt     DateTime   @default(now())
+
+  @@index([memberId, communityId])
+  @@index([communityId])
+  @@index([timestamp])
+  @@map("reputation_signals")
+}
+
+model ReputationScore {
+  id             String   @id @default(cuid())
+  memberId       String
+  communityId    String
+  scoreNumeric   Float
+  lastComputedAt DateTime @default(now())
+  breakdownJson  Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([memberId, communityId])
+  @@index([communityId, scoreNumeric])
+  @@map("reputation_scores")
+}
